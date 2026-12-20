@@ -67,6 +67,12 @@
 .budget-track div { height: 100%; border-radius: inherit; background: #fff; transition: width .25s ease; }
 .budget-meta { display: flex; justify-content: space-between; font-size: 11px; color: rgba(255,255,255,.78); }
 .budget-meta b { color: #fff; }
+.budget-total {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin-top: 13px; padding-top: 11px; border-top: 1px solid rgba(255,255,255,.22);
+  color: rgba(255,255,255,.78); font-size: 11px;
+}
+.budget-total strong { color: #fff; font-size: 15px; white-space: nowrap; }
 
 .section { margin-top: 22px; }
 .section-heading { display: flex; align-items: flex-end; justify-content: space-between; margin: 0 2px 10px; }

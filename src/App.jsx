@@ -200,6 +200,11 @@ function App() {
       + shopping.filter((item) => item.checked).reduce((sum, item) => sum + item.amount, 0),
     [commitments, shopping],
   )
+  const totalAmount = useMemo(
+    () => commitments.reduce((sum, item) => sum + item.amount, 0)
+      + shopping.reduce((sum, item) => sum + item.amount, 0),
+    [commitments, shopping],
+  )
   const remaining = budget - spent
   const progress = Math.min((spent / budget) * 100, 100)
 
@@ -442,6 +447,10 @@ function App() {
           <div className="budget-meta">
             <span><b>{ringgit(spent)}</b> digunakan</span>
             <span>Bajet {ringgit(budget)}</span>
+          </div>
+          <div className="budget-total">
+            <span>Jumlah keseluruhan belanja + komitmen</span>
+            <strong>{ringgit(totalAmount)}</strong>
           </div>
         </section>
 
