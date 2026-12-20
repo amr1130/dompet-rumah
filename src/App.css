@@ -85,6 +85,46 @@
   width: 28px; height: 28px; border: 0; border-radius: 9px;
   background: #f4f3f8; color: #77768a; display: grid; place-items: center;
 }
+.delete-button {
+  width: 28px; height: 28px; border: 0; border-radius: 9px;
+  background: #fff0f0; color: #cf6262; display: grid; place-items: center;
+}
+.item-actions { display: flex; gap: 4px; justify-content: flex-end; }
+.standalone-page { margin-top: 6px; }
+.page-heading { display: flex; align-items: flex-end; justify-content: space-between; margin: 4px 2px 14px; }
+.page-heading h2 { margin: 3px 0 0; font-size: 22px; }
+
+.settings-page { padding-top: 8px; }
+.settings-card {
+  background: #fff; border: 1px solid #efeff3; border-radius: 16px;
+  padding: 14px; display: grid; gap: 14px;
+}
+.settings-card label { display: grid; gap: 7px; color: #626371; font-size: 12px; font-weight: 700; }
+.settings-card input {
+  height: 48px; border: 1px solid #e7e7ed; border-radius: 12px;
+  padding: 0 13px; background: #fafafd; color: #292a35;
+}
+.reset-button {
+  height: 46px; border: 1px solid #ffdada; border-radius: 12px;
+  background: #fff5f5; color: #c95d5d; font-weight: 700;
+}
+
+.utility-sheet { min-height: 220px; }
+.search-results, .notification-list { display: grid; gap: 8px; }
+.search-results button, .notification-list button {
+  min-height: 58px; border: 1px solid #efeff3; border-radius: 12px;
+  background: #fff; display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 12px; color: #292a35; text-align: left;
+}
+.search-results button span, .notification-list button span { display: grid; gap: 2px; }
+.search-results small, .notification-list small { color: #9a9baa; }
+.notification-list button { justify-content: flex-start; gap: 10px; }
+.notification-dot { width: 9px; height: 9px; border-radius: 50%; background: #7256f7; }
+.empty-state { text-align: center; color: #9a9baa; font-size: 12px; padding: 16px 0; }
+.profile-card { display: grid; justify-items: center; gap: 8px; padding: 8px 0 0; }
+.profile-avatar { width: 58px; height: 58px; border-radius: 18px; background: #ebe8ff; color: #7256f7; display: grid; place-items: center; }
+.profile-card p { margin: 0 0 8px; color: #77768a; font-size: 12px; }
+.profile-card .submit-button { width: 100%; }
 
 .shopping-card { background: #fff; border: 1px solid #efeff3; border-radius: 16px; overflow: hidden; }
 .shopping-row {
