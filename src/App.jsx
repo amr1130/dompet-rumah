@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   Bell, CalendarDays, ChevronRight, CircleUserRound, CreditCard,
-  House, LayoutGrid, Plus, Search, Settings, ShoppingBasket,
+  House, LayoutGrid, Pencil, Plus, Search, Settings, ShoppingBasket,
   Target, X,
 } from 'lucide-react'
 import './App.css'
@@ -29,6 +29,7 @@ function App() {
   const [tab, setTab] = useState('utama')
   const [showSheet, setShowSheet] = useState(false)
   const [sheetType, setSheetType] = useState('belanja')
+  const [editingItem, setEditingItem] = useState(null)
   const [commitments, setCommitments] = useState(() => {
     const saved = localStorage.getItem('komitmen-belanja-commitments')
     return saved ? JSON.parse(saved) : defaultCommitments
@@ -50,8 +51,9 @@ function App() {
   const remaining = budget - spent
   const progress = Math.min((spent / budget) * 100, 100)
 
-  function openSheet(type) {
+  function openSheet(type, item = null) {
     setSheetType(type)
+    setEditingItem(item)
     setShowSheet(true)
   }
 
@@ -71,25 +73,32 @@ function App() {
     if (!name || !amount) return
 
     if (sheetType === 'belanja') {
-      setShopping((items) => [...items, {
-        id: Date.now(),
+      const updatedItem = {
+        id: editingItem?.id ?? Date.now(),
         name,
         amount,
         category: form.get('category') || 'Lain-lain',
-        checked: false,
-      }])
+        checked: editingItem?.checked ?? false,
+      }
+      setShopping((items) => editingItem
+        ? items.map((item) => item.id === editingItem.id ? updatedItem : item)
+        : [...items, updatedItem])
     } else {
-      setCommitments((items) => [...items, {
-        id: Date.now(),
+      const updatedItem = {
+        id: editingItem?.id ?? Date.now(),
         name,
         amount,
         due: form.get('due') || 'Tarikh belum ditetapkan',
-        paid: false,
-        icon: 'zap',
-        color: '#7256f7',
-      }])
+        paid: editingItem?.paid ?? false,
+        icon: editingItem?.icon ?? 'zap',
+        color: editingItem?.color ?? '#7256f7',
+      }
+      setCommitments((items) => editingItem
+        ? items.map((item) => item.id === editingItem.id ? updatedItem : item)
+        : [...items, updatedItem])
     }
     setShowSheet(false)
+    setEditingItem(null)
   }
 
   return (
@@ -152,6 +161,9 @@ function App() {
                     {item.paid ? 'Sudah bayar' : 'Belum bayar'}
                   </button>
                 </div>
+                <button className="edit-button" aria-label={`Edit ${item.name}`} onClick={() => openSheet('komitmen', item)}>
+                  <Pencil size={15} />
+                </button>
               </article>
             ))}
           </div>
@@ -167,14 +179,19 @@ function App() {
           </div>
           <div className="shopping-card">
             {shopping.map((item) => (
-              <button className={`shopping-row ${item.checked ? 'checked' : ''}`} key={item.id} onClick={() => toggleShopping(item.id)}>
-                <span className="check"><span /></span>
-                <span className="shopping-main">
-                  <strong>{item.name}</strong>
-                  <small>{item.category}</small>
-                </span>
-                <b>{ringgit(item.amount)}</b>
-              </button>
+              <div className={`shopping-row ${item.checked ? 'checked' : ''}`} key={item.id}>
+                <button className="shopping-toggle" aria-label={`${item.checked ? 'Tandakan belum selesai' : 'Tandakan selesai'}: ${item.name}`} onClick={() => toggleShopping(item.id)}>
+                  <span className="check"><span /></span>
+                  <span className="shopping-main">
+                    <strong>{item.name}</strong>
+                    <small>{item.category}</small>
+                  </span>
+                  <b>{ringgit(item.amount)}</b>
+                </button>
+                <button className="edit-button" aria-label={`Edit ${item.name}`} onClick={() => openSheet('belanja', item)}>
+                  <Pencil size={15} />
+                </button>
+              </div>
             ))}
           </div>
         </section>
@@ -202,29 +219,29 @@ function App() {
           <form className="bottom-sheet" onSubmit={addItem}>
             <div className="sheet-header">
               <div>
-                <p>{sheetType === 'belanja' ? 'Senarai baru' : 'Komitmen baru'}</p>
-                <h3>Tambah {sheetType}</h3>
+                <p>{editingItem ? 'Ubah maklumat' : sheetType === 'belanja' ? 'Senarai baru' : 'Komitmen baru'}</p>
+                <h3>{editingItem ? 'Edit' : 'Tambah'} {sheetType}</h3>
               </div>
               <button type="button" className="icon-button" onClick={() => setShowSheet(false)} aria-label="Tutup"><X size={20} /></button>
             </div>
             <label>Nama
-              <input name="name" placeholder={sheetType === 'belanja' ? 'Contoh: Telur 10 biji' : 'Contoh: Bil air'} required />
+              <input name="name" defaultValue={editingItem?.name ?? ''} placeholder={sheetType === 'belanja' ? 'Contoh: Telur 10 biji' : 'Contoh: Bil air'} required />
             </label>
             <label>Jumlah (RM)
-              <input name="amount" type="number" min="1" step="0.10" placeholder="0" required />
+              <input name="amount" type="number" min="0.01" step="0.01" defaultValue={editingItem?.amount ?? ''} placeholder="0" required />
             </label>
             {sheetType === 'belanja' ? (
               <label>Kategori
-                <select name="category">
+                <select name="category" defaultValue={editingItem?.category ?? 'Makanan'}>
                   <option>Makanan</option><option>Keperluan</option><option>Sarapan</option><option>Lain-lain</option>
                 </select>
               </label>
             ) : (
               <label>Tarikh
-                <input name="due" placeholder="Contoh: 20 Jan" />
+                <input name="due" defaultValue={editingItem?.due ?? ''} placeholder="Contoh: 20 Jan" />
               </label>
             )}
-            <button className="submit-button" type="submit">Simpan</button>
+            <button className="submit-button" type="submit">{editingItem ? 'Simpan perubahan' : 'Simpan'}</button>
           </form>
         </div>
       )}
