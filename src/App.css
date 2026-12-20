@@ -82,13 +82,14 @@
 .status { border: 0; background: #fff3e2; color: #b87221; border-radius: 99px; padding: 4px 7px; font-size: 9px; }
 .paid-status { background: #e8f7f1; color: #3a9677; }
 .edit-button {
-  width: 28px; height: 28px; border: 0; border-radius: 9px;
+  width: 24px; height: 24px; border: 0; border-radius: 7px;
   background: #f4f3f8; color: #77768a; display: grid; place-items: center;
 }
 .delete-button {
-  width: 28px; height: 28px; border: 0; border-radius: 9px;
+  width: 24px; height: 24px; border: 0; border-radius: 7px;
   background: #fff0f0; color: #cf6262; display: grid; place-items: center;
 }
+.edit-button svg, .delete-button svg { width: 13px; height: 13px; }
 .item-actions { display: flex; gap: 4px; justify-content: flex-end; }
 .standalone-page { margin-top: 6px; }
 .page-heading { display: flex; align-items: flex-end; justify-content: space-between; margin: 4px 2px 14px; }

@@ -287,8 +287,8 @@ function App() {
           <section className="settings-page">
             <div className="page-heading"><div><p className="section-kicker">Profil & wang</p><h2>Tetapan</h2></div></div>
             <div className="settings-card">
-              <label>Nama pengguna
-                <input value={name} onChange={(event) => setName(event.target.value)} />
+          <label htmlFor="nama-pengguna">Nama pengguna
+            <input id="nama-pengguna" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" placeholder="Masukkan nama" />
               </label>
               <label>Bajet bulanan (RM)
                 <input type="number" min="1" step="0.01" value={budget} onChange={(event) => setBudget(Number(event.target.value) || 0)} />
