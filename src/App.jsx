@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Bell, CalendarDays, ChevronRight, CircleUserRound, CreditCard,
   House, LayoutGrid, Pencil, Plus, Search, Settings, ShoppingBasket,
@@ -24,6 +24,43 @@ const defaultShopping = [
   { id: 2, name: 'Berus gigi', category: 'Keperluan', amount: 8, checked: true },
   { id: 3, name: 'Susu & roti', category: 'Sarapan', amount: 12, checked: false },
 ]
+
+function getMonthKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
+}
+
+function isValidMonth(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}$/.test(value)) return false
+  const month = Number(value.slice(5))
+  return month >= 1 && month <= 12
+}
+
+function getMonthDefaultDate(month, today = new Date()) {
+  if (month === getMonthKey(today)) {
+    return `${month}-${String(today.getDate()).padStart(2, '0')}`
+  }
+  return `${month}-01`
+}
+
+function isValidDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  const date = new Date(year, month - 1, day)
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day
+}
+
+function normalizeShopping(items, fallbackDate) {
+  return items.map((item) => ({
+    ...item,
+    amount: Number(item.amount),
+    date: isValidDate(item.date) ? item.date : fallbackDate,
+  }))
+}
+
+function formatShoppingDate(value) {
+  return new Intl.DateTimeFormat('ms-MY', { day: 'numeric', month: 'short', year: 'numeric' })
+    .format(new Date(`${value}T00:00:00`))
+}
 
 function getNextDueDate(day, today = new Date()) {
   if (!Number.isInteger(day) || day < 1 || day > 31) return null
@@ -54,11 +91,52 @@ function formatDueDate(day, today = new Date()) {
   return date ? new Intl.DateTimeFormat('ms-MY', { day: 'numeric', month: 'short' }).format(date) : 'Tarikh belum ditetapkan'
 }
 
+function formatMonthDueDate(day, month) {
+  if (!Number.isInteger(day) || day < 1 || day > 31 || !isValidMonth(month)) return 'Tarikh belum ditetapkan'
+  const [year, monthNumber] = month.split('-').map(Number)
+  const lastDay = new Date(year, monthNumber, 0).getDate()
+  return new Intl.DateTimeFormat('ms-MY', { day: 'numeric', month: 'short' })
+    .format(new Date(year, monthNumber - 1, Math.min(day, lastDay)))
+}
+
 function normalizeCommitments(items) {
   return items.map((item) => {
     const due = Number(item.due) || Number.parseInt(item.due, 10)
     return { ...item, due: Number.isInteger(due) && due >= 1 && due <= 31 ? due : null }
   })
+}
+
+function createMonthRecord(monthlyData, month) {
+  const previousMonth = Object.keys(monthlyData)
+    .filter((key) => key < month)
+    .sort()
+    .at(-1)
+  const previous = previousMonth ? monthlyData[previousMonth] : null
+  return {
+    budget: previous?.budget ?? 2400,
+    commitments: (previous?.commitments ?? []).map((item) => ({ ...item, paid: false })),
+    shopping: [],
+  }
+}
+
+function loadMonthlyData(today) {
+  const savedMonths = localStorage.getItem('komitmen-belanja-monthly')
+  if (savedMonths) {
+    const parsed = JSON.parse(savedMonths)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed
+  }
+
+  const month = getMonthKey(today)
+  const savedCommitments = localStorage.getItem('komitmen-belanja-commitments')
+  const savedShopping = localStorage.getItem('komitmen-belanja-shopping')
+  const budget = Number(localStorage.getItem('komitmen-belanja-budget')) || 2400
+  return {
+    [month]: {
+      budget,
+      commitments: savedCommitments ? normalizeCommitments(JSON.parse(savedCommitments)) : defaultCommitments,
+      shopping: normalizeShopping(savedShopping ? JSON.parse(savedShopping) : defaultShopping, getMonthDefaultDate(month, today)),
+    },
+  }
 }
 
 function App() {
@@ -69,29 +147,53 @@ function App() {
   const [panel, setPanel] = useState(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [name, setName] = useState(() => localStorage.getItem('komitmen-belanja-name') || 'Amir')
-  const [budget, setBudget] = useState(() => Number(localStorage.getItem('komitmen-belanja-budget')) || 2400)
   const [remindersEnabled, setRemindersEnabled] = useState(() => localStorage.getItem('komitmen-belanja-reminders') === 'true')
   const [backupMessage, setBackupMessage] = useState('')
   const [today, setToday] = useState(() => new Date())
-  const [commitments, setCommitments] = useState(() => {
-    const saved = localStorage.getItem('komitmen-belanja-commitments')
-    return saved ? normalizeCommitments(JSON.parse(saved)) : defaultCommitments
+  const previousMonthRef = useRef(getMonthKey())
+  const [activeMonth, setActiveMonth] = useState(() => getMonthKey())
+  const [monthlyData, setMonthlyData] = useState(() => loadMonthlyData(new Date()))
+  const monthRecord = monthlyData[activeMonth] ?? createMonthRecord(monthlyData, activeMonth)
+  const { commitments, shopping, budget } = monthRecord
+  const setCommitments = (update) => setMonthlyData((months) => {
+    const record = months[activeMonth] ?? createMonthRecord(months, activeMonth)
+    const next = typeof update === 'function' ? update(record.commitments) : update
+    return { ...months, [activeMonth]: { ...record, commitments: next } }
   })
-  const [shopping, setShopping] = useState(() => {
-    const saved = localStorage.getItem('komitmen-belanja-shopping')
-    return saved ? JSON.parse(saved) : defaultShopping
+  const setShopping = (update) => setMonthlyData((months) => {
+    const record = months[activeMonth] ?? createMonthRecord(months, activeMonth)
+    const next = typeof update === 'function' ? update(record.shopping) : update
+    return { ...months, [activeMonth]: { ...record, shopping: next } }
+  })
+  const setBudget = (value) => setMonthlyData((months) => {
+    const record = months[activeMonth] ?? createMonthRecord(months, activeMonth)
+    return { ...months, [activeMonth]: { ...record, budget: value } }
   })
 
-  useEffect(() => localStorage.setItem('komitmen-belanja-commitments', JSON.stringify(commitments)), [commitments])
-  useEffect(() => localStorage.setItem('komitmen-belanja-shopping', JSON.stringify(shopping)), [shopping])
+  useEffect(() => localStorage.setItem('komitmen-belanja-monthly', JSON.stringify(monthlyData)), [monthlyData])
   useEffect(() => localStorage.setItem('komitmen-belanja-name', name), [name])
-  useEffect(() => localStorage.setItem('komitmen-belanja-budget', String(budget)), [budget])
   useEffect(() => localStorage.setItem('komitmen-belanja-reminders', String(remindersEnabled)), [remindersEnabled])
+  useEffect(() => {
+    const currentMonth = getMonthKey(today)
+    if (previousMonthRef.current !== currentMonth && activeMonth === previousMonthRef.current) {
+      setMonthlyData((months) => months[currentMonth]
+        ? months
+        : { ...months, [currentMonth]: createMonthRecord(months, currentMonth) })
+      setActiveMonth(currentMonth)
+    }
+    previousMonthRef.current = currentMonth
+  }, [activeMonth, today])
 
-  const monthLabel = new Intl.DateTimeFormat('ms-MY', { month: 'long', year: 'numeric' }).format(today)
+  const monthLabel = new Intl.DateTimeFormat('ms-MY', { month: 'long', year: 'numeric' })
+    .format(new Date(`${activeMonth}-01T00:00:00`))
   const upcomingCommitments = useMemo(() => commitments
     .filter((item) => !item.paid && daysUntilDue(item.due, today) <= 3)
-    .sort((a, b) => daysUntilDue(a.due, today) - daysUntilDue(b.due, today)), [commitments, today])
+    .sort((a, b) => daysUntilDue(a.due, today) - daysUntilDue(b.due, today)),
+  [commitments, today])
+  const currentUpcomingCommitments = useMemo(
+    () => activeMonth === getMonthKey(today) ? upcomingCommitments : [],
+    [activeMonth, today, upcomingCommitments],
+  )
 
   const spent = useMemo(
     () => commitments.filter((item) => item.paid).reduce((sum, item) => sum + item.amount, 0)
@@ -110,8 +212,8 @@ function App() {
   }, [])
 
   useEffect(() => {
-    if (!remindersEnabled || !('Notification' in window) || Notification.permission !== 'granted') return
-    upcomingCommitments.forEach((item) => {
+    if (activeMonth !== getMonthKey(today) || !remindersEnabled || !('Notification' in window) || Notification.permission !== 'granted') return
+    currentUpcomingCommitments.forEach((item) => {
       const dueDate = getNextDueDate(item.due, today).toISOString().slice(0, 10)
       const reminderKey = `komitmen-belanja-reminded-${item.id}-${dueDate}`
       if (localStorage.getItem(reminderKey)) return
@@ -120,7 +222,7 @@ function App() {
       })
       localStorage.setItem(reminderKey, 'true')
     })
-  }, [remindersEnabled, today, upcomingCommitments])
+  }, [activeMonth, remindersEnabled, today, currentUpcomingCommitments])
 
   function openSheet(type, item = null) {
     setSheetType(type)
@@ -143,10 +245,23 @@ function App() {
 
   function resetData() {
     if (!window.confirm('Tetapkan semula semua data kepada contoh asal?')) return
-    setCommitments(defaultCommitments)
-    setShopping(defaultShopping)
-    setBudget(2400)
+    setMonthlyData({
+      [getMonthKey(today)]: {
+        commitments: defaultCommitments,
+        shopping: normalizeShopping(defaultShopping, getMonthDefaultDate(getMonthKey(today), today)),
+        budget: 2400,
+      },
+    })
+    setActiveMonth(getMonthKey(today))
     setName('Amir')
+  }
+
+  function selectMonth(month) {
+    if (!isValidMonth(month)) return
+    if (!monthlyData[month]) {
+      setMonthlyData((months) => ({ ...months, [month]: createMonthRecord(months, month) }))
+    }
+    setActiveMonth(month)
   }
 
   function openPanel(type) {
@@ -176,12 +291,11 @@ function App() {
 
   function exportBackup() {
     const backup = {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       name,
-      budget,
-      commitments,
-      shopping,
+      activeMonth,
+      monthlyData,
     }
     const file = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(file)
@@ -200,15 +314,42 @@ function App() {
       const backup = JSON.parse(await file.text())
       const validItems = (items) => Array.isArray(items) && items.every((item) =>
         item && (typeof item.name === 'string') && Number.isFinite(Number(item.amount)) && Number(item.amount) >= 0)
-      if (backup.version !== 1 || typeof backup.name !== 'string'
-        || !Number.isFinite(Number(backup.budget)) || Number(backup.budget) <= 0
-        || !validItems(backup.commitments) || !validItems(backup.shopping)) {
+      if (typeof backup.name !== 'string' || ![1, 2].includes(backup.version)
+        || (backup.version === 1 && (!Number.isFinite(Number(backup.budget)) || Number(backup.budget) <= 0
+          || !validItems(backup.commitments) || !validItems(backup.shopping)))
+        || (backup.version === 2 && (!backup.monthlyData || typeof backup.monthlyData !== 'object'
+          || Array.isArray(backup.monthlyData) || Object.keys(backup.monthlyData).length === 0
+          || Object.keys(backup.monthlyData).some((month) => !isValidMonth(month))
+          || Object.values(backup.monthlyData).some((month) => !month
+            || !Number.isFinite(Number(month.budget)) || Number(month.budget) <= 0
+            || !validItems(month.commitments) || !validItems(month.shopping))))) {
         throw new Error('Format sandaran tidak sah.')
       }
       setName(backup.name)
-      setBudget(Number(backup.budget))
-      setCommitments(normalizeCommitments(backup.commitments))
-      setShopping(backup.shopping.map((item) => ({ ...item, amount: Number(item.amount) })))
+      if (backup.version === 2) {
+        const restored = Object.fromEntries(Object.entries(backup.monthlyData).map(([month, record]) => [
+          month,
+          {
+            ...record,
+            budget: Number(record.budget),
+            commitments: normalizeCommitments(record.commitments),
+            shopping: normalizeShopping(record.shopping, getMonthDefaultDate(month)),
+          },
+        ]))
+        setMonthlyData(restored)
+        const month = restored[backup.activeMonth] ? backup.activeMonth : Object.keys(restored).sort().at(-1)
+        if (month) setActiveMonth(month)
+      } else {
+        const month = getMonthKey(today)
+        setMonthlyData({
+          [month]: {
+            budget: Number(backup.budget),
+            commitments: normalizeCommitments(backup.commitments),
+            shopping: normalizeShopping(backup.shopping, getMonthDefaultDate(month, today)),
+          },
+        })
+        setActiveMonth(month)
+      }
       setBackupMessage('Sandaran berjaya dipulihkan.')
     } catch (error) {
       setBackupMessage(error instanceof Error ? error.message : 'Fail sandaran tidak dapat dibaca.')
@@ -230,11 +371,24 @@ function App() {
         name,
         amount,
         category: form.get('category') || 'Lain-lain',
+        date: form.get('date'),
         checked: editingItem?.checked ?? false,
       }
-      setShopping((items) => editingItem
-        ? items.map((item) => item.id === editingItem.id ? updatedItem : item)
-        : [...items, updatedItem])
+      const targetMonth = updatedItem.date.slice(0, 7)
+      setMonthlyData((months) => {
+        const withoutEditedItem = editingItem
+          ? Object.fromEntries(Object.entries(months).map(([month, record]) => [
+            month,
+            { ...record, shopping: record.shopping.filter((item) => item.id !== editingItem.id) },
+          ]))
+          : months
+        const target = withoutEditedItem[targetMonth] ?? createMonthRecord(withoutEditedItem, targetMonth)
+        return {
+          ...withoutEditedItem,
+          [targetMonth]: { ...target, shopping: [...target.shopping, updatedItem] },
+        }
+      })
+      if (targetMonth !== activeMonth) setActiveMonth(targetMonth)
     } else {
       const updatedItem = {
         id: editingItem?.id ?? Date.now(),
@@ -271,6 +425,9 @@ function App() {
       </header>
 
       <div className="content">
+        <label className="month-selector">Bulan rekod
+          <input type="month" value={activeMonth} onChange={(event) => selectMonth(event.target.value)} />
+        </label>
         {tab === 'utama' && (
         <>
         <section className="budget-card">
@@ -304,7 +461,7 @@ function App() {
                 </div>
                 <div className="commitment-info">
                   <h4>{item.name}</h4>
-                  <p><CalendarDays size={14} /> {formatDueDate(item.due, today)}</p>
+                  <p><CalendarDays size={14} /> {formatMonthDueDate(item.due, activeMonth)}</p>
                 </div>
                 <div className="commitment-end">
                   <strong>{ringgit(item.amount)}</strong>
@@ -326,7 +483,7 @@ function App() {
         <section className="section shopping-section">
           <div className="section-heading">
             <div>
-              <p className="section-kicker">Hari ini</p>
+              <p className="section-kicker">{monthLabel}</p>
               <h3>Senarai belanja</h3>
             </div>
             <button className="text-button" onClick={() => openSheet('belanja')}>Tambah <Plus size={16} /></button>
@@ -338,7 +495,7 @@ function App() {
                   <span className="check"><span /></span>
                   <span className="shopping-main">
                     <strong>{item.name}</strong>
-                    <small>{item.category}</small>
+                    <small>{item.category} · {formatShoppingDate(item.date)}</small>
                   </span>
                   <b>{ringgit(item.amount)}</b>
                 </button>
@@ -373,7 +530,7 @@ function App() {
                   <div className="commitment-icon" style={{ background: `${item.color}18`, color: item.color }}>
                     {item.icon === 'house' ? <House size={21} /> : item.icon === 'wifi' ? <LayoutGrid size={21} /> : <CreditCard size={21} />}
                   </div>
-                  <div className="commitment-info"><h4>{item.name}</h4><p><CalendarDays size={14} /> {formatDueDate(item.due, today)}</p></div>
+                  <div className="commitment-info"><h4>{item.name}</h4><p><CalendarDays size={14} /> {formatMonthDueDate(item.due, activeMonth)}</p></div>
                   <div className="commitment-end">
                     <strong>{ringgit(item.amount)}</strong>
                     <button className={item.paid ? 'status paid-status' : 'status'} onClick={() => toggleCommitment(item.id)}>
@@ -393,7 +550,7 @@ function App() {
         {tab === 'belanja' && (
           <section className="section standalone-page">
             <div className="page-heading">
-              <div><p className="section-kicker">Hari ini</p><h2>Senarai belanja</h2></div>
+              <div><p className="section-kicker">{monthLabel}</p><h2>Senarai belanja</h2></div>
               <button className="text-button" onClick={() => openSheet('belanja')}>Tambah <Plus size={16} /></button>
             </div>
             <div className="shopping-card">
@@ -401,7 +558,7 @@ function App() {
                 <div className={`shopping-row ${item.checked ? 'checked' : ''}`} key={item.id}>
                   <button className="shopping-toggle" onClick={() => toggleShopping(item.id)}>
                     <span className="check"><span /></span>
-                    <span className="shopping-main"><strong>{item.name}</strong><small>{item.category}</small></span>
+                    <span className="shopping-main"><strong>{item.name}</strong><small>{item.category} · {formatShoppingDate(item.date)}</small></span>
                     <b>{ringgit(item.amount)}</b>
                   </button>
                   <div className="item-actions">
@@ -484,13 +641,13 @@ function App() {
             )}
             {panel === 'pemberitahuan' && (
               <div className="notification-list">
-                {upcomingCommitments.map((item) => (
+                {currentUpcomingCommitments.map((item) => (
                   <button key={item.id} onClick={() => { setPanel(null); setTab('komitmen') }}>
                     <span className="notification-dot" />
                     <span><strong>{item.name}</strong><small>{daysUntilDue(item.due, today) === 0 ? 'Perlu dibayar hari ini' : `Perlu dibayar ${formatDueDate(item.due, today)}`} · {ringgit(item.amount)}</small></span>
                   </button>
                 ))}
-                {upcomingCommitments.length === 0 && <p className="empty-state">Tiada komitmen yang perlu dibayar dalam 3 hari ini.</p>}
+                {currentUpcomingCommitments.length === 0 && <p className="empty-state">Tiada komitmen yang perlu dibayar dalam 3 hari ini.</p>}
               </div>
             )}
             {panel === 'profil' && (
@@ -522,11 +679,16 @@ function App() {
               <input name="amount" type="number" min="0.01" step="0.01" defaultValue={editingItem?.amount ?? ''} placeholder="0" required />
             </label>
             {sheetType === 'belanja' ? (
-              <label>Kategori
-                <select name="category" defaultValue={editingItem?.category ?? 'Makanan'}>
-                  <option>Makanan</option><option>Keperluan</option><option>Sarapan</option><option>Lain-lain</option>
-                </select>
-              </label>
+              <>
+                <label>Tarikh belanja
+                  <input name="date" type="date" defaultValue={editingItem?.date ?? getMonthDefaultDate(activeMonth, today)} required />
+                </label>
+                <label>Kategori
+                  <select name="category" defaultValue={editingItem?.category ?? 'Makanan'}>
+                    <option>Makanan</option><option>Keperluan</option><option>Sarapan</option><option>Lain-lain</option>
+                  </select>
+                </label>
+              </>
             ) : (
               <label>Tarikh
                 <input name="due" type="number" min="1" max="31" defaultValue={editingItem?.due ?? ''} placeholder="Hari dalam bulan (1–31)" required />
