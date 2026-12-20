@@ -105,6 +105,25 @@
   height: 48px; border: 1px solid #e7e7ed; border-radius: 12px;
   padding: 0 13px; background: #fafafd; color: #292a35;
 }
+.settings-feature { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-feature > div { display: grid; gap: 3px; }
+.settings-feature strong { font-size: 13px; }
+.settings-feature small, .settings-hint { color: #9293a1; font-size: 11px; line-height: 1.45; }
+.settings-hint { margin: -8px 0 0; }
+.toggle-button {
+  min-width: 76px; height: 34px; border: 1px solid #e7e7ed;
+  border-radius: 10px; background: #f7f7fa; color: #77768a; font-size: 11px; font-weight: 700;
+}
+.toggle-button.enabled { background: #efedff; color: #7256f7; border-color: #ded8ff; }
+.backup-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.backup-button {
+  min-height: 42px; border: 1px solid #e7e4ff; border-radius: 11px;
+  background: #f8f7ff; color: #6652d4; display: grid; place-items: center;
+  padding: 8px; text-align: center; font-size: 11px; font-weight: 700;
+}
+.import-button { position: relative; overflow: hidden; }
+.import-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.settings-message { margin: -6px 0 0; color: #4a8d75; font-size: 11px; }
 .reset-button {
   height: 46px; border: 1px solid #ffdada; border-radius: 12px;
   background: #fff5f5; color: #c95d5d; font-weight: 700;

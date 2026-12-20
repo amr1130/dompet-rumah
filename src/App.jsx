@@ -14,9 +14,9 @@ const ringgit = (value) =>
   }).format(value)
 
 const defaultCommitments = [
-  { id: 1, name: 'Sewa rumah', due: '5 Jan', amount: 850, paid: true, icon: 'house', color: '#7256f7' },
-  { id: 2, name: 'Bil elektrik', due: '12 Jan', amount: 180, paid: false, icon: 'zap', color: '#ffb85c' },
-  { id: 3, name: 'Internet', due: '15 Jan', amount: 119, paid: false, icon: 'wifi', color: '#52b69a' },
+  { id: 1, name: 'Sewa rumah', due: 5, amount: 850, paid: true, icon: 'house', color: '#7256f7' },
+  { id: 2, name: 'Bil elektrik', due: 12, amount: 180, paid: false, icon: 'zap', color: '#ffb85c' },
+  { id: 3, name: 'Internet', due: 15, amount: 119, paid: false, icon: 'wifi', color: '#52b69a' },
 ]
 
 const defaultShopping = [
@@ -24,6 +24,42 @@ const defaultShopping = [
   { id: 2, name: 'Berus gigi', category: 'Keperluan', amount: 8, checked: true },
   { id: 3, name: 'Susu & roti', category: 'Sarapan', amount: 12, checked: false },
 ]
+
+function getNextDueDate(day, today = new Date()) {
+  if (!Number.isInteger(day) || day < 1 || day > 31) return null
+  const monthEnd = (year, month) => new Date(year, month + 1, 0).getDate()
+  let year = today.getFullYear()
+  let month = today.getMonth()
+  const due = new Date(year, month, Math.min(day, monthEnd(year, month)))
+  const todayStart = new Date(year, month, today.getDate())
+  if (due < todayStart) {
+    month += 1
+    if (month > 11) {
+      month = 0
+      year += 1
+    }
+  }
+  return new Date(year, month, Math.min(day, monthEnd(year, month)))
+}
+
+function daysUntilDue(day, today = new Date()) {
+  const due = getNextDueDate(day, today)
+  if (!due) return Number.POSITIVE_INFINITY
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+  return Math.round((due - todayStart) / 86400000)
+}
+
+function formatDueDate(day, today = new Date()) {
+  const date = getNextDueDate(day, today)
+  return date ? new Intl.DateTimeFormat('ms-MY', { day: 'numeric', month: 'short' }).format(date) : 'Tarikh belum ditetapkan'
+}
+
+function normalizeCommitments(items) {
+  return items.map((item) => {
+    const due = Number(item.due) || Number.parseInt(item.due, 10)
+    return { ...item, due: Number.isInteger(due) && due >= 1 && due <= 31 ? due : null }
+  })
+}
 
 function App() {
   const [tab, setTab] = useState('utama')
@@ -34,9 +70,12 @@ function App() {
   const [searchQuery, setSearchQuery] = useState('')
   const [name, setName] = useState(() => localStorage.getItem('komitmen-belanja-name') || 'Amir')
   const [budget, setBudget] = useState(() => Number(localStorage.getItem('komitmen-belanja-budget')) || 2400)
+  const [remindersEnabled, setRemindersEnabled] = useState(() => localStorage.getItem('komitmen-belanja-reminders') === 'true')
+  const [backupMessage, setBackupMessage] = useState('')
+  const [today, setToday] = useState(() => new Date())
   const [commitments, setCommitments] = useState(() => {
     const saved = localStorage.getItem('komitmen-belanja-commitments')
-    return saved ? JSON.parse(saved) : defaultCommitments
+    return saved ? normalizeCommitments(JSON.parse(saved)) : defaultCommitments
   })
   const [shopping, setShopping] = useState(() => {
     const saved = localStorage.getItem('komitmen-belanja-shopping')
@@ -47,6 +86,12 @@ function App() {
   useEffect(() => localStorage.setItem('komitmen-belanja-shopping', JSON.stringify(shopping)), [shopping])
   useEffect(() => localStorage.setItem('komitmen-belanja-name', name), [name])
   useEffect(() => localStorage.setItem('komitmen-belanja-budget', String(budget)), [budget])
+  useEffect(() => localStorage.setItem('komitmen-belanja-reminders', String(remindersEnabled)), [remindersEnabled])
+
+  const monthLabel = new Intl.DateTimeFormat('ms-MY', { month: 'long', year: 'numeric' }).format(today)
+  const upcomingCommitments = useMemo(() => commitments
+    .filter((item) => !item.paid && daysUntilDue(item.due, today) <= 3)
+    .sort((a, b) => daysUntilDue(a.due, today) - daysUntilDue(b.due, today)), [commitments, today])
 
   const spent = useMemo(
     () => commitments.filter((item) => item.paid).reduce((sum, item) => sum + item.amount, 0)
@@ -55,6 +100,27 @@ function App() {
   )
   const remaining = budget - spent
   const progress = Math.min((spent / budget) * 100, 100)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const currentDate = new Date()
+      setToday((previousDate) => currentDate.toDateString() === previousDate.toDateString() ? previousDate : currentDate)
+    }, 60000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!remindersEnabled || !('Notification' in window) || Notification.permission !== 'granted') return
+    upcomingCommitments.forEach((item) => {
+      const dueDate = getNextDueDate(item.due, today).toISOString().slice(0, 10)
+      const reminderKey = `komitmen-belanja-reminded-${item.id}-${dueDate}`
+      if (localStorage.getItem(reminderKey)) return
+      new Notification('Peringatan komitmen', {
+        body: `${item.name} (${ringgit(item.amount)}) perlu dibayar ${formatDueDate(item.due, today)}.`,
+      })
+      localStorage.setItem(reminderKey, 'true')
+    })
+  }, [remindersEnabled, today, upcomingCommitments])
 
   function openSheet(type, item = null) {
     setSheetType(type)
@@ -76,6 +142,7 @@ function App() {
   }
 
   function resetData() {
+    if (!window.confirm('Tetapkan semula semua data kepada contoh asal?')) return
     setCommitments(defaultCommitments)
     setShopping(defaultShopping)
     setBudget(2400)
@@ -84,6 +151,70 @@ function App() {
 
   function openPanel(type) {
     setPanel(type)
+  }
+
+  async function toggleReminders() {
+    if (remindersEnabled) {
+      setRemindersEnabled(false)
+      setBackupMessage('Peringatan browser dimatikan.')
+      return
+    }
+    if (!('Notification' in window)) {
+      setBackupMessage('Browser ini tidak menyokong notifikasi. Peringatan masih boleh dilihat dalam app.')
+      return
+    }
+    const permission = Notification.permission === 'default'
+      ? await Notification.requestPermission()
+      : Notification.permission
+    if (permission === 'granted') {
+      setRemindersEnabled(true)
+      setBackupMessage('Peringatan browser dihidupkan.')
+    } else {
+      setBackupMessage('Kebenaran notifikasi tidak diberi. Peringatan dalam app masih tersedia.')
+    }
+  }
+
+  function exportBackup() {
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      name,
+      budget,
+      commitments,
+      shopping,
+    }
+    const file = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `dompet-rumah-sandaran-${new Date().toISOString().slice(0, 10)}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    setBackupMessage('Sandaran berjaya dimuat turun.')
+  }
+
+  async function importBackup(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    try {
+      const backup = JSON.parse(await file.text())
+      const validItems = (items) => Array.isArray(items) && items.every((item) =>
+        item && (typeof item.name === 'string') && Number.isFinite(Number(item.amount)) && Number(item.amount) >= 0)
+      if (backup.version !== 1 || typeof backup.name !== 'string'
+        || !Number.isFinite(Number(backup.budget)) || Number(backup.budget) <= 0
+        || !validItems(backup.commitments) || !validItems(backup.shopping)) {
+        throw new Error('Format sandaran tidak sah.')
+      }
+      setName(backup.name)
+      setBudget(Number(backup.budget))
+      setCommitments(normalizeCommitments(backup.commitments))
+      setShopping(backup.shopping.map((item) => ({ ...item, amount: Number(item.amount) })))
+      setBackupMessage('Sandaran berjaya dipulihkan.')
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : 'Fail sandaran tidak dapat dibaca.')
+    } finally {
+      event.target.value = ''
+    }
   }
 
   function addItem(event) {
@@ -109,7 +240,7 @@ function App() {
         id: editingItem?.id ?? Date.now(),
         name,
         amount,
-        due: form.get('due') || 'Tarikh belum ditetapkan',
+        due: Number(form.get('due')) || null,
         paid: editingItem?.paid ?? false,
         icon: editingItem?.icon ?? 'zap',
         color: editingItem?.color ?? '#7256f7',
@@ -160,7 +291,7 @@ function App() {
         <section className="section">
           <div className="section-heading">
             <div>
-              <p className="section-kicker">Januari 2026</p>
+              <p className="section-kicker">{monthLabel}</p>
               <h3>Komitmen</h3>
             </div>
             <button className="text-button" onClick={() => openSheet('komitmen')}>Tambah <Plus size={16} /></button>
@@ -173,7 +304,7 @@ function App() {
                 </div>
                 <div className="commitment-info">
                   <h4>{item.name}</h4>
-                  <p><CalendarDays size={14} /> {item.due}</p>
+                  <p><CalendarDays size={14} /> {formatDueDate(item.due, today)}</p>
                 </div>
                 <div className="commitment-end">
                   <strong>{ringgit(item.amount)}</strong>
@@ -233,7 +364,7 @@ function App() {
         {tab === 'komitmen' && (
           <section className="section standalone-page">
             <div className="page-heading">
-              <div><p className="section-kicker">Januari 2026</p><h2>Komitmen saya</h2></div>
+              <div><p className="section-kicker">{monthLabel}</p><h2>Komitmen saya</h2></div>
               <button className="text-button" onClick={() => openSheet('komitmen')}>Tambah <Plus size={16} /></button>
             </div>
             <div className="commitment-grid">
@@ -242,7 +373,7 @@ function App() {
                   <div className="commitment-icon" style={{ background: `${item.color}18`, color: item.color }}>
                     {item.icon === 'house' ? <House size={21} /> : item.icon === 'wifi' ? <LayoutGrid size={21} /> : <CreditCard size={21} />}
                   </div>
-                  <div className="commitment-info"><h4>{item.name}</h4><p><CalendarDays size={14} /> {item.due}</p></div>
+                  <div className="commitment-info"><h4>{item.name}</h4><p><CalendarDays size={14} /> {formatDueDate(item.due, today)}</p></div>
                   <div className="commitment-end">
                     <strong>{ringgit(item.amount)}</strong>
                     <button className={item.paid ? 'status paid-status' : 'status'} onClick={() => toggleCommitment(item.id)}>
@@ -293,6 +424,20 @@ function App() {
               <label>Bajet bulanan (RM)
                 <input type="number" min="1" step="0.01" value={budget} onChange={(event) => setBudget(Number(event.target.value) || 0)} />
               </label>
+              <div className="settings-feature">
+                <div><strong>Peringatan bil</strong><small>Ingatkan 3 hari sebelum tarikh bayaran</small></div>
+                <button className={`toggle-button ${remindersEnabled ? 'enabled' : ''}`} onClick={toggleReminders}>
+                  {remindersEnabled ? 'Hidup' : 'Hidupkan'}
+                </button>
+              </div>
+              <p className="settings-hint">Peringatan dalam app sentiasa tersedia. Notifikasi browser memerlukan kebenaran dan berfungsi ketika app dibuka.</p>
+              <div className="backup-actions">
+                <button className="backup-button" onClick={exportBackup}>Muat turun sandaran</button>
+                <label className="backup-button import-button">Pulihkan sandaran
+                  <input type="file" accept="application/json,.json" onChange={importBackup} />
+                </label>
+              </div>
+              {backupMessage && <p className="settings-message" role="status">{backupMessage}</p>}
               <button className="reset-button" onClick={resetData}>Tetapkan semula data</button>
             </div>
           </section>
@@ -339,13 +484,13 @@ function App() {
             )}
             {panel === 'pemberitahuan' && (
               <div className="notification-list">
-                {commitments.filter((item) => !item.paid).slice(0, 3).map((item) => (
+                {upcomingCommitments.map((item) => (
                   <button key={item.id} onClick={() => { setPanel(null); setTab('komitmen') }}>
                     <span className="notification-dot" />
-                    <span><strong>{item.name}</strong><small>Komitmen belum dijelaskan</small></span>
+                    <span><strong>{item.name}</strong><small>{daysUntilDue(item.due, today) === 0 ? 'Perlu dibayar hari ini' : `Perlu dibayar ${formatDueDate(item.due, today)}`} · {ringgit(item.amount)}</small></span>
                   </button>
                 ))}
-                {commitments.every((item) => item.paid) && <p className="empty-state">Tiada pemberitahuan baharu.</p>}
+                {upcomingCommitments.length === 0 && <p className="empty-state">Tiada komitmen yang perlu dibayar dalam 3 hari ini.</p>}
               </div>
             )}
             {panel === 'profil' && (
@@ -384,7 +529,7 @@ function App() {
               </label>
             ) : (
               <label>Tarikh
-                <input name="due" defaultValue={editingItem?.due ?? ''} placeholder="Contoh: 20 Jan" />
+                <input name="due" type="number" min="1" max="31" defaultValue={editingItem?.due ?? ''} placeholder="Hari dalam bulan (1–31)" required />
               </label>
             )}
             <button className="submit-button" type="submit">{editingItem ? 'Simpan perubahan' : 'Simpan'}</button>
